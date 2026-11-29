@@ -1,5 +1,9 @@
 # Streaming IRC (IRCv3 `draft/stream` & `draft/stream-canvas`)
 
+[![License: WTFPL](https://img.shields.io/badge/License-WTFPL-brightgreen.svg)](LICENSE)
+[![IRCv3](https://img.shields.io/badge/IRCv3-Stream%20Specification-purple.svg)]()
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)]()
+
 An IRCv3 specification and complete working reference implementation for **real-time progressive token streaming** (LLMs, generative text) and **progressive raster canvas rendering** (ANSI/ASCII art) over standard IRC networks with **zero-spam graceful degradation** for legacy clients.
 
 ---
@@ -185,4 +189,4 @@ Expected output:
 ---
 
 ## 📄 License
-MIT License. Free for all IRCv3 implementations, clients, and bots.
+This project is licensed under the **WTFPL** (Do What The Fuck You Want To Public License) - see the [LICENSE](LICENSE) file for details.
