@@ -6,6 +6,12 @@
 
 An IRCv3 specification and complete working reference implementation for **real-time progressive token streaming** (LLMs, generative text) and **progressive raster canvas rendering** (ANSI/ASCII art) over standard IRC networks with **zero-spam graceful degradation** for legacy clients.
 
+## demo
+
+![llmbot streaming the protocol explainer in place](demo/stream.gif)
+
+![three gemini streams at once, after artbot finishes it_is_you_know](demo/multi-gemini-stream.gif)
+
 ---
 
 ## 🌟 The Dual-Primitive Architecture (Spec v0.2)
