@@ -794,27 +794,182 @@ def _load_env_file():
 _load_env_file()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 
+# ---------------------------------------------------------------------------
+# model negotiation (no hardcoded model names)
+#
+# standing rule: never pin a model name in code. ask the provider what
+# exists (GET /v1beta/models), filter to models that can actually do this
+# job, and pick deterministically. an env var may pin a model explicitly;
+# that is the operator's choice, not a code default.
+#
+# pricing limitation, stated plainly: gemini's models-list endpoint does
+# NOT advertise pricing, and no provider-advertised pricing source exists
+# to consult at runtime. so "cheapest" cannot be read off the wire. the
+# deterministic proxy used here is capability floor + smallest sufficient
+# advertised inputTokenLimit (then model id, for stability). that is a
+# proxy, not a price guarantee: if a specific tier's cost or quality
+# matters, pin it via the env var.
+#
+# filters are capability filters, not model pins:
+# - name must be in the gemini family (call sites use gemini-specific
+#   features: system_instruction, inline audio, json schema) — this also
+#   drops agent/music/other-family entries from the list.
+# - supportedGenerationMethods must contain generateContent. note:
+#   streamGenerateContent is not advertised by the list endpoint at all
+#   (verified against the live list, dec 11 2026), so streaming callers
+#   cannot filter on it; they keep their non-streaming fallback instead.
+# - non-chat modalities are excluded by name markers (image/tts/etc.):
+#   those models advertise generateContent but cannot hold a chat.
+# - "-latest" aliases are excluded: they are moving duplicates of pinned
+#   entries, and a negotiated pick should name what actually ran.
+# - advertised input/output token limits must clear the call site's floor.
+#
+# a listed model is not always callable (retired-for-new-users models can
+# stay listed and 404 on generateContent), so negotiation returns a ranked
+# list and callers fall through it on failure rather than trusting [0].
+_NON_CHAT_MARKERS = (
+    "embedding", "embed", "image", "imagen", "nano-banana", "veo",
+    "tts", "speech", "transcribe", "lyria", "robotics", "computer-use",
+    "deep-research", "antigravity", "aqa", "omni",
+)
+
+
+def rank_gemini_models(models, min_input_tokens=0, min_output_tokens=0):
+    """Rank advertised models for a chat/generateContent job, best first.
+
+    ``models`` is the ``models`` array from GET /v1beta/models. Returns
+    model ids (no ``models/`` prefix) that clear the capability floor,
+    ordered by smallest sufficient inputTokenLimit, then model id.
+    See the pricing-limitation note above: this ordering is the
+    deterministic cheapest-tier proxy, not an advertised price.
+    """
+    ranked = []
+    for entry in models or []:
+        name = entry.get("name") or ""
+        model_id = name[len("models/"):] if name.startswith("models/") else name
+        if not model_id.startswith("gemini-"):
+            continue
+        if model_id.endswith("-latest"):
+            continue
+        if any(marker in model_id for marker in _NON_CHAT_MARKERS):
+            continue
+        methods = entry.get("supportedGenerationMethods") or []
+        if "generateContent" not in methods:
+            continue
+        input_limit = entry.get("inputTokenLimit") or 0
+        output_limit = entry.get("outputTokenLimit") or 0
+        if input_limit < min_input_tokens or output_limit < min_output_tokens:
+            continue
+        ranked.append((input_limit, model_id))
+    ranked.sort()
+    return [model_id for _, model_id in ranked]
+
+
+def fetch_gemini_models(api_key, timeout=15):
+    """Fetch the provider's current model list (paginated). Raises on failure."""
+    models = []
+    page_token = ""
+    while True:
+        url = (
+            "https://generativelanguage.googleapis.com/v1beta/models"
+            f"?pageSize=1000&key={api_key}"
+        )
+        if page_token:
+            url += f"&pageToken={page_token}"
+        req = urllib.request.Request(url, headers={"Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        models.extend(data.get("models") or [])
+        page_token = data.get("nextPageToken") or ""
+        if not page_token:
+            return models
+
+
+_MODEL_CACHE = {"models": None, "fetched_at": 0.0}
+_MODEL_CACHE_TTL = 3600  # seconds; long-lived processes re-negotiate hourly
+
+
+def negotiated_models(api_key, pins=(), min_input_tokens=0,
+                      min_output_tokens=0, limit=4):
+    """Ordered models to try: explicit env pins first, then negotiated.
+
+    Pins are operator choices and always win. Without pins, the ranked
+    negotiated list is used (cached for an hour in long-lived processes).
+    Raises if negotiation fails and no pin exists — failing clearly beats
+    silently falling back to a hardcoded name that may be retired.
+    """
+    ordered = [p for p in pins if p]
+    try:
+        now = time.time()
+        if (_MODEL_CACHE["models"] is None
+                or now - _MODEL_CACHE["fetched_at"] > _MODEL_CACHE_TTL):
+            _MODEL_CACHE["models"] = fetch_gemini_models(api_key)
+            _MODEL_CACHE["fetched_at"] = now
+        for model_id in rank_gemini_models(
+                _MODEL_CACHE["models"], min_input_tokens, min_output_tokens):
+            if model_id not in ordered:
+                ordered.append(model_id)
+            if len(ordered) >= max(limit, len([p for p in pins if p])):
+                break
+    except Exception:
+        if not ordered:
+            raise
+    if not ordered:
+        raise RuntimeError(
+            "model negotiation found no advertised gemini chat model "
+            f"clearing the floor (input>={min_input_tokens}, "
+            f"output>={min_output_tokens}); pin one via env to override")
+    return ordered
+
+
 def query_gemini_stream(prompt: str):
     """
-    Generator that queries Gemini 3.5 Flash-Lite with SSE token streaming.
+    Generator that queries a negotiated Gemini model with SSE streaming.
     Yields text chunks directly from Google AI Studio.
+
+    The model is negotiated from the provider's current list (env
+    GEMINI_MODEL pins explicitly); ranked fallbacks are tried when a
+    listed model turns out not to be callable. Negotiation failure is
+    yielded as an error chunk, never papered over with a hardcoded name.
     """
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse&key={GEMINI_API_KEY}"
+    try:
+        model_list = negotiated_models(
+            GEMINI_API_KEY,
+            pins=(os.environ.get("GEMINI_MODEL", ""),),
+            min_input_tokens=32768, min_output_tokens=1024)
+    except Exception as e:
+        logger.error(f"Gemini model negotiation failed: {e}")
+        yield f" [Error negotiating a live model: {e}]"
+        return
+    last_err = None
+    for model in model_list:
+        try:
+            yield from _stream_from_model(model, prompt)
+            return
+        except Exception as e:
+            last_err = e
+            logger.error(f"Gemini stream failed on {model}: {e}")
+    yield f" [Error fetching live tokens: {last_err}]"
+
+
+def _stream_from_model(model: str, prompt: str):
+    """Yield SSE text chunks from one model; raise if it produces none."""
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse&key={GEMINI_API_KEY}"
     payload = json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8")
     req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
-    try:
-        res = urllib.request.urlopen(req, timeout=15)
-        for raw_line in res:
-            if raw_line.startswith(b"data: "):
-                chunk_data = json.loads(raw_line[6:].decode("utf-8", errors="replace"))
-                candidates = chunk_data.get("candidates", [])
-                if candidates:
-                    parts = candidates[0].get("content", {}).get("parts", [])
-                    if parts and "text" in parts[0]:
-                        yield parts[0]["text"]
-    except Exception as e:
-        logger.error(f"Gemini API stream error: {e}")
-        yield f" [Error fetching live tokens: {e}]"
+    produced = False
+    res = urllib.request.urlopen(req, timeout=15)
+    for raw_line in res:
+        if raw_line.startswith(b"data: "):
+            chunk_data = json.loads(raw_line[6:].decode("utf-8", errors="replace"))
+            candidates = chunk_data.get("candidates", [])
+            if candidates:
+                parts = candidates[0].get("content", {}).get("parts", [])
+                if parts and "text" in parts[0]:
+                    produced = True
+                    yield parts[0]["text"]
+    if not produced:
+        raise RuntimeError(f"stream from {model} produced no text")
 
 async def simulate_llm_stream(daemon: StreamingIRCd, channel="#test"):
     stream_id = str(uuid.uuid4())
@@ -833,7 +988,7 @@ async def simulate_llm_stream(daemon: StreamingIRCd, channel="#test"):
         "with raw python modifiers, and hotwiring local llm inference to stream tokens directly into the buffer. "
         "keep it under 4 punchy sentences, raw and stylish, pure scene energy, no explanations, no caps."
     )
-    logger.info(f"Querying Gemini 3.5 Flash-Lite: {prompt}")
+    logger.info(f"Querying negotiated Gemini model: {prompt}")
 
     # Run blocking HTTP SSE stream in an executor thread
     loop = asyncio.get_event_loop()
