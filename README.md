@@ -1,10 +1,19 @@
-# Streaming IRC (IRCv3 `draft/stream` & `draft/stream-canvas`)
+# streaming irc (IRCv3 `draft/stream` & `draft/stream-canvas`)
 
 [![License: WTFPL](https://img.shields.io/badge/License-WTFPL-brightgreen.svg)](LICENSE)
 [![IRCv3](https://img.shields.io/badge/IRCv3-Stream%20Specification-purple.svg)]()
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)]()
 
-An IRCv3 specification and complete working reference implementation for **real-time progressive token streaming** (LLMs, generative text) and **progressive raster canvas rendering** (ANSI/ASCII art) over standard IRC networks with **zero-spam graceful degradation** for legacy clients.
+irc, but the message is still being typed by a machine that
+thinks in tokens. an IRCv3 specification and complete working
+reference implementation for **real-time progressive token
+streaming** (LLMs, generative text) and **progressive raster
+canvas rendering** (ANSI/ASCII art) over standard IRC networks
+with **zero-spam graceful degradation** for legacy clients.
+modern clients watch the words arrive; ancient clients receive
+one clean finished message and never learn what they missed.
+everybody wins, nobody gets spammed, the protocol from 1988
+keeps its dignity.
 
 ## demo
 
@@ -12,9 +21,14 @@ An IRCv3 specification and complete working reference implementation for **real-
 
 ---
 
-## 🌟 The Dual-Primitive Architecture (Spec v0.2)
+## the dual-primitive architecture (spec v0.2)
 
-Standard IRC protocols treat every message as a monolithic, static block. `Streaming IRC` introduces two native primitives designed specifically for live, progressive content:
+standard IRC protocols treat every message as a monolithic,
+static block — a brick thrown over the wall, complete or
+nothing. `streaming irc` introduces two native primitives
+designed specifically for live, progressive content, because
+sometimes the brick is still being baked and watching it bake
+is the whole point:
 
 ```
                       ┌───────────────────────────────────────────────┐
@@ -39,21 +53,21 @@ Standard IRC protocols treat every message as a monolithic, static block. `Strea
                                                   └───────────────────┘
 ```
 
-### 1. Inline Stream (`draft/stream` — Horizontal Growth)
-- **Use Case**: Real-time LLM token generation, live speech-to-text, typing indicators with preview.
-- **Mechanism**: The sender issues a `start` chunk with a stable `msgid`. Subsequent tokens arrive as incremental `chunk` edits modifying the original message line in place via `draft/message-edit`.
-- **Dumb Client Isolation**: Legacy clients receive **zero** intermediate chunks. When the stream concludes (`draft/stream=end`), the server sends exactly **one** final `PRIVMSG`.
-- **Clean Abort**: If a stream aborts (`draft/stream=abort`), stream clients see a transient `[aborted]` indicator while legacy clients receive **nothing**, preventing partial or hallucinated text from entering channel history.
+### 1. inline stream (`draft/stream` — horizontal growth)
+- **use case**: real-time LLM token generation, live speech-to-text, typing indicators with preview.
+- **mechanism**: the sender issues a `start` chunk with a stable `msgid`. subsequent tokens arrive as incremental `chunk` edits modifying the original message line in place via `draft/message-edit`. one line, growing sideways, like a thought being had in public.
+- **dumb client isolation**: legacy clients receive **zero** intermediate chunks. when the stream concludes (`draft/stream=end`), the server sends exactly **one** final `PRIVMSG`. the old client sees a finished sentence arrive all at once, as god and RFC 1459 intended.
+- **clean abort**: if a stream aborts (`draft/stream=abort`), stream clients see a transient `[aborted]` indicator while legacy clients receive **nothing**, preventing partial or hallucinated text from entering channel history. the hallucination dies in the womb, unlogged.
 
-### 2. Canvas Raster Stream (`draft/stream-canvas` — Vertical Raster)
-- **Use Case**: ANSI art scene releases, ASCII diagrams, terminal dashboards.
-- **Mechanism**: Wrapped inside standard IRCv3 `BATCH +<id> draft/stream-canvas <channel> :<name>`. Each row is transmitted sequentially as a discrete raster line.
-- **Stream Viewers**: Render each row live as it arrives (BBS raster scan aesthetic) without buffer overflow.
-- **Legacy Clients**: Held by the IRCv3 batch parser until `BATCH -<id>` closes, then presented as a complete unified block—preventing chat interleaving from fracturing artwork.
+### 2. canvas raster stream (`draft/stream-canvas` — vertical raster)
+- **use case**: ANSI art scene releases, ASCII diagrams, terminal dashboards.
+- **mechanism**: wrapped inside standard IRCv3 `BATCH +<id> draft/stream-canvas <channel> :<name>`. each row is transmitted sequentially as a discrete raster line.
+- **stream viewers**: render each row live as it arrives (BBS raster scan aesthetic) without buffer overflow. the picture paints itself downward, the way the old gods of dial-up decreed.
+- **legacy clients**: held by the IRCv3 batch parser until `BATCH -<id>` closes, then presented as a complete unified block—preventing chat interleaving from fracturing artwork. no one's "lol" lands in the middle of the dragon.
 
 ---
 
-## 📁 Repository Structure
+## repository structure
 
 ```
 ├── specs/
@@ -72,77 +86,77 @@ Standard IRC protocols treat every message as a monolithic, static block. `Strea
 
 ---
 
-## 🚀 Quick Start
+## quick start
 
-### 1. Start the Reference Daemon
+### 1. start the reference daemon
 
-#### Windows (One-Click):
+#### windows (one-click):
 ```cmd
 start-server.bat
 ```
 
-#### Linux / macOS / WSL:
+#### linux / macOS / WSL:
 ```bash
 python3 daemon.py --port 6667 --web-port 8080 --maxline 2048
 ```
 
-The daemon provides:
-- **IRC Server**: `127.0.0.1:6667`
-- **Web Inspector & Control Deck**: `http://localhost:8080`
+the daemon provides:
+- **IRC server**: `127.0.0.1:6667`
+- **web inspector & control deck**: `http://localhost:8080`
 
-### 2. (Optional) Configure Gemini API for Live LLM Streaming
+### 2. (optional) configure Gemini API for live LLM streaming
 
-Copy `.env.example` to `.env` and insert your Gemini API key:
+copy `.env.example` to `.env` and insert your Gemini API key:
 ```bash
 cp .env.example .env
 ```
-*(If unset, the daemon falls back to a high-speed cyberpunk scene hacker vignette).*
+*(if unset, the daemon falls back to a high-speed cyberpunk scene hacker vignette — no key, no problem, the daemon improvises its own little noir.)*
 
 ---
 
-## 💻 WeeChat Setup
+## WeeChat setup
 
-1. Copy the plugin into your WeeChat autoload directory:
+1. copy the plugin into your WeeChat autoload directory:
    ```bash
    cp weechat_streaming_irc.py ~/.local/share/weechat/python/autoload/
    ```
 
-2. Connect to the local streaming daemon:
+2. connect to the local streaming daemon:
    ```text
    /server add local 127.0.0.1/6667
    /connect local
    /join #test
    ```
 
-3. Ensure the script is loaded:
+3. ensure the script is loaded:
    ```text
    /python reload streaming_irc
    ```
 
-4. Trigger a live stream from the Web Inspector at `http://localhost:8080`:
-   - Click **Stream LLM**: Watch the text generate character-by-character in place with organic human typing jitter!
-   - Click **Stream ANSI Art**: Watch the ANSI canvas raster scan line-by-line in real time!
-   - Click **Stream Abort**: Watch the stream cleanly terminate with zero garbage.
+4. trigger a live stream from the web inspector at `http://localhost:8080`:
+   - click **Stream LLM**: watch the text generate character-by-character in place with organic human typing jitter!
+   - click **Stream ANSI Art**: watch the ANSI canvas raster scan line-by-line in real time!
+   - click **Stream Abort**: watch the stream cleanly terminate with zero garbage. the rarest trick in streaming: stopping.
 
 ---
 
-## 🔍 The Live Web Inspector (`http://localhost:8080`)
+## the live web inspector (`http://localhost:8080`)
 
-The reference daemon hosts a real-time web dashboard featuring:
-- **Dual Live Panes**: Side-by-side view comparing a **Stream-Capable Client** (rendering in place) against a **Legacy Dumb Client** (receiving 1 final payload).
-- **Wire Frame Trace**: Real-time raw IRC command log showing `@tags`, `BATCH`, and `PRIVMSG` wire frames.
-- **Interactive Control Buttons**: Instantly fire LLM generation, ANSI art rendering, and abort tests.
+the reference daemon hosts a real-time web dashboard featuring:
+- **dual live panes**: side-by-side view comparing a **stream-capable client** (rendering in place) against a **legacy dumb client** (receiving 1 final payload). two timelines, one truth, visible at once.
+- **wire frame trace**: real-time raw IRC command log showing `@tags`, `BATCH`, and `PRIVMSG` wire frames.
+- **interactive control buttons**: instantly fire LLM generation, ANSI art rendering, and abort tests.
 
 ---
 
-## 🧪 Automated Test Suite
+## automated test suite
 
-Run the testbed assertion suite to verify dual client isolation, abort cleanup, and batch mechanics:
+run the testbed assertion suite to verify dual client isolation, abort cleanup, and batch mechanics:
 ```bash
 python3 testbed/test_stream.py
 ```
 
-Expected output:
+expected output:
 ```text
 >>> 1. Initializing Clients...
 >>> 2. Running LLM Streaming Test...
@@ -157,9 +171,11 @@ Expected output:
 
 ---
 
-## 📜 Wire Protocol Examples
+## wire protocol examples
 
-### LLM Inline Stream (`draft/stream`)
+the actual bytes, for the protocol goblins among us.
+
+### LLM inline stream (`draft/stream`)
 ```text
 # 1. Stream Start
 @msgid=msg_101;draft/stream=start;draft/stream-id=s_1 :Gemini!ai@127.0.0.1 PRIVMSG #test :h
@@ -176,7 +192,7 @@ Expected output:
 @msgid=msg_101 :Gemini!ai@127.0.0.1 PRIVMSG #test :hello world!
 ```
 
-### Canvas Batch Stream (`draft/stream-canvas`)
+### canvas batch stream (`draft/stream-canvas`)
 ```text
 # 1. Open Canvas Batch
 @draft/stream=start;draft/stream-id=c_1 :ArtBot!bot@127.0.0.1 BATCH +b101 draft/stream-canvas #test :acid_burn
@@ -192,5 +208,5 @@ Expected output:
 
 ---
 
-## 📄 License
-This project is licensed under the **WTFPL** (Do What The Fuck You Want To Public License) - see the [LICENSE](LICENSE) file for details.
+## license
+this project is licensed under the **WTFPL** (Do What The Fuck You Want To Public License) - see the [LICENSE](LICENSE) file for details. the most honest license ever drafted, and we stand by it.
